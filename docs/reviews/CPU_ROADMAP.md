@@ -709,3 +709,58 @@ Run 112 is the first docked session with the fourth core and the nvc0 translatio
 drawing time are unchanged; the GPU's idle gap between heavy frames fell from 9.9 to 7.7 ms, most likely because XMA
 left core 2, which it shared with Mesa's worker. Docked is still limited by the chain from the game's frame to the GPU,
 so the docked candidates in "State on 8 November 2026" stand. Details: `progress-log.md`, "Run 112".
+
+## renut_nx_ultimate_base study and the move to deko3d (15 December 2026)
+
+**Sources:** renut_nx_ultimate_base `docs/` (GPL-3.0; techniques only, no code): `rebasing-a-port-prompt.md`,
+`memory-predictor.md`, `shader-variant-predictor.md`. It is a set of Xbox 360 ports (Beautiful Katamari, PGR3, PGR4, Sonic
+& SEGA All-Stars Racing and others) on ReXGlue with the Renut renderer on deko3d. Reported for PGR4 on that base, not
+measured here: 30 FPS at 4000+ draws with the CPU at 1020 MHz.
+
+**What changes the Deko3D study (3 November) and its later notes:**
+- **The shader blocker has a known answer.** The game makes shader variants at run time (2,300 programs saved by
+  log146), and `uam` was a host program here. That base:
+  - predicts, from a short play's pipeline list, the variants the rest of the game asks for, and compiles them on the PC
+    (90-99 % of the variants a game was seen to draw, from one race);
+  - compiles the rest on the console, drawing with a generic variant while one is built;
+  - stores each DKSH as a zstd frame against a dictionary trained on DKSH (about 6x smaller, about 0.1 ms to unpack).
+  `uam` is ISC-licensed (devkitPro package `uam` 1.1.0, installed here as a host tool only), so building it into the NRO
+  fits this repository's licence.
+- **Docked is the mode it should move.** Docked heavy frames are set by the chain from the game's frame to the GPU
+  (runs 102 and 112): render-thread replay 13-16 ms and Mesa's worker 10-12 ms of CPU, with the GPU idle 3-8 ms. That is
+  the cost deko3d removes. About 20 µs of CPU per draw across both threads here (estimate: 25 ms over about 1,300 draws).
+- **Handheld stays bound by the game's pixel shaders** (run 56, the log148 survey closed in run 137). `uam` uses the same
+  nouveau codegen, so the only open GPU item there is colour compression (`NvKind_C32_2CRA`; Mesa keeps kind `0xfe`).
+- The study's other objections hold: the GL path is about 8,700 lines with months of fixes, and the 835-line
+  prototype (`deko_backend.cpp`, unchanged since the 1 November baseline) predates them.
+
+**Not taken:**
+- **A rebase onto that base.** Its method starts the port as the base's whole tree and grafts the game layer onto it.
+  Here most game-specific work lives in the runtime this port shares with lotr360-nx (walker, EDRAM model, movie hooks,
+  kernel, caches, PGO), the code generator differs (XenonRecomp against ReXGlue), and the base's GPL-3.0 does not fit
+  this repository's CC BY-NC-SA 4.0.
+- **The memory predictor for now.** Prefetch rules from a recorded access trace and a cache model, plus a helper thread
+  ("trail") that fetches last frame's order. Beautiful Katamari's main thread -28 % CPU, PGR4 -2 to -5 %, PGR3's trail
+  +2.4 %; most figures at CPU 1963-2397 MHz, and a search at stock clocks gave nothing on the console. Neither mode here is
+  limited by the game thread, so it waits until one is (or for lotr360-nx).
+
+**Methods taken from it:**
+- Shaders as a predicted, precompiled catalogue with an on-console compiler for misses, not a compile-on-first-use cache.
+- A count of what each feature acted on across all logs before keeping it on (its "acted census").
+- Each build measured twice on the console, A/B in one session, before a change stays (as here since run 98).
+
+**Plan (renderer move, by gates):**
+1. **D1: shaders.** `uam` built for the console as a library (its source fetched only with approval), and a DKSH pack
+   made on the PC from the saved programs (`glprogs2`, GLSL already saved per program). Gate: every saved program builds
+   on the console, and the time per program is known against Mesa's 28-240 ms.
+2. **D2: a measuring build.** The prototype brought up to the current recorder for the docked Gungan route, with the
+   GL path kept as the default. Gate: render-thread CPU and heavy-frame FPS against Mesa in one docked session; continue
+   only with a gain past the noise.
+3. **D3: parity.** Resolves and the hand-over, EDRAM, texture paths, movie, present, saves of programs, the A/B states
+   that joined the base. Gate: same pictures as the GL path on the emulator and console routes.
+4. **D4: default.** Mesa stays as a build option until a release has shipped on deko3d.
+
+**D1, first check (15 December 2026, PC only):** `private/session-tools/uam_check.py` on run 75's saved programs (1,338
+programs, 1,169 distinct stages: 139 vertex, 1,020 pixel, 10 geometry) with host `uam` 1.1.0: all 1,169 compile, 4.9 MB of
+DKSH in all (pixel median 3.8 KB). 34 s for all of them on two PC threads, process start included. That set predates
+log148's translator changes; the current set is the console's `glprogs2/progs.pack`, not in this tree yet.
