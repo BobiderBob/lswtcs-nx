@@ -772,3 +772,12 @@ files compile. It cannot share an NRO with switch-mesa (both carry Mesa's GLSL c
 names), which the deko3d build option already avoids. Not run yet: a test NRO that compiles the saved programs in the
 emulator and compares each DKSH with the host `uam`'s, then the time per stage on the console. THIRD_PARTY_NOTICES gets
 uam's notice once it is linked into an NRO.
+
+**D1, uam on the Switch in the emulator (15 December 2026):** `source/switch/uam/test/` (`uamtest.nro`, `uam_pack.py`)
+compiles every stage of run 75's saved programs with `libuam_nx.a` and checks each DKSH against the host `uam`'s. Ryubing
+1.3.3: 1,169 of 1,169 compile, 1,158 byte-identical. The other 11 (10 vertex, 1 geometry) differ in one Maxwell control
+word each: one slot's stall count is 2 on the Switch build where the host has 1, with every instruction, barrier and
+wait the same. A longer stall only delays the next instruction by a cycle, so the Switch output is the cautious one; the
+cause in nv50_ir's GM107 scheduler is not located (the host gives the same bytes on every run). Emulator time per stage
+(median 113 ms pixel, 160 ms vertex) does not measure the console. Next: the same NRO on the console for the time per
+stage, against Mesa's 28-240 ms per program.
