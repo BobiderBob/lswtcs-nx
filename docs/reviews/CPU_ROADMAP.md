@@ -764,3 +764,11 @@ measured here: 30 FPS at 4000+ draws with the CPU at 1020 MHz.
 programs, 1,169 distinct stages: 139 vertex, 1,020 pixel, 10 geometry) with host `uam` 1.1.0: all 1,169 compile, 4.9 MB of
 DKSH in all (pixel median 3.8 KB). 34 s for all of them on two PC threads, process start included. That set predates
 log148's translator changes; the current set is the console's `glprogs2/progs.pack`, not in this tree yet.
+
+**D1, uam for the console (15 December 2026):** `source/switch/tools/build_uam.sh` clones uam v1.1.0 (zlib licence, Mesa
+parts MIT), applies `source/switch/uam/uam_edits.py` (mako check without distutils; DKSH into memory; `lsw_uam_compile`,
+serialised by a mutex because uam keeps one global GL context) and builds `libuam_nx.a` (5.9 MB) with devkitA64. All 187
+files compile. It cannot share an NRO with switch-mesa (both carry Mesa's GLSL compiler and nv50_ir under the same
+names), which the deko3d build option already avoids. Not run yet: a test NRO that compiles the saved programs in the
+emulator and compares each DKSH with the host `uam`'s, then the time per stage on the console. THIRD_PARTY_NOTICES gets
+uam's notice once it is linked into an NRO.

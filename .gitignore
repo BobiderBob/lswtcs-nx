@@ -24,6 +24,7 @@ source/Convert 360/LSWTCS/audio/
 source/Convert 360/LSWTCS/Movies/
 source/switch/build*/
 source/switch/mesa/build/
+source/switch/uam/build/
 source/LSWTCSRuntime/build*/
 source/LSWTCSRuntime/source/native_reverb_gen.inc
 source/xenia-canary/
