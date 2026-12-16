@@ -781,3 +781,20 @@ wait the same. A longer stall only delays the next instruction by a cycle, so th
 cause in nv50_ir's GM107 scheduler is not located (the host gives the same bytes on every run). Emulator time per stage
 (median 113 ms pixel, 160 ms vertex) does not measure the console. Next: the same NRO on the console for the time per
 stage, against Mesa's 28-240 ms per program.
+
+## What else from renut_nx_ultimate_base fits this port (16 December 2026)
+
+Read: `off-by-default.md`, `render-thread-turn-offs.md`, `game-code-ideas.md`, `bolt-switch.md` (GPL-3.0; techniques only).
+Most of the base's gains belong to its own code generator (ReXGlue machine copies, store cards) or its Renut renderer, and
+have no counterpart here. Sorted by what they would need in this port:
+
+| Item | The base's console result | Here |
+| --- | --- | --- |
+| Measurements off in the player's build (`switch_perf_count_calls` and the census keys) | Render-thread time per draw | Already so: `player.env` has `GLDIAG`, `FRAMELOG`, `OBJLOG` off, and GPU timing, `HWPROF`, `SCHEDPROF`, `CPULOAD` default off. Left on: the 5 s clock log (a 0x3A thread) and nvc0's plain work counters, both negligible |
+| "Acted census": keys that check every draw for a case a game never has, turned off for that game | Up to 1.85 ms a frame (one key, one game) | The same audit applies to this port's default A/B letters (`MAPXSHNLUBIkhwregdqny!a`): which of them act in gameplay, from the counters already logged. Not done yet |
+| PGO + LTO as the release build | Katamari's main thread 9.81 -> 5.18 ms a frame (both together, overclocked) | PGO only here; LTO never tried. LTO on the runtime and render path alone (not the generated code) is the candidate: the render thread and Mesa's worker are on the docked critical path. Mesa itself goes away with deko3d, so LTO on the runtime first |
+| BOLT after PGO + LTO | Main thread -0.3 % (noise), render thread -4.6 % | Not worth it over PGO, as the base itself concludes |
+| Memory predictor (prefetch rules, trail helper) | -28 % (Katamari), -2 to -5 % (PGR4), +2.4 % (PGR3); mostly at CPU 1963-2397 MHz; nothing at stock clocks in one search | Needs a PC build that records the guest's loads; this port's desktop build is not validated. Later, if a mode becomes game-thread bound |
+| Threading keys (striped handle lookup, futex critical sections, fast mutants, exact PulseEvent) | Gains only where the census counts thousands a second | This port runs guest threads on its own turn scheduler; the cases differ. Not taken |
+| Render-thread prefetch tricks, frames ahead, display sync | Measured slower or neutral on the console in several ports | Not taken: the base's own lesson |
+| Shader variant prediction | 90-99 % of variants from one race | Part of the deko3d move (D1); on Mesa the GLSL is game-derived and cannot ship, so a new player's first sight of each program still compiles |
