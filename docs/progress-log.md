@@ -5928,3 +5928,22 @@ none past the cap).
 - **The GPU survey ends here.** In handheld, what is left of the GPU frame is the game's own pixel shading (run 56), full-target
   clears and copies that cost the same however they are issued, and resolution, which is not changed.
 - A capture (replay 17393, base state) shows a normal picture.
+
+## log149lt: the runtime with link-time optimisation; uam's console test (16 December 2026)
+
+**Why:** renut_nx_ultimate_base ships PGO + LTO; this port had PGO only. In docked heavy frames the render thread's replay
+(13-16 ms) and Mesa's worker (10-12 ms) are on the critical path (runs 102, 112), and both run the runtime's code.
+
+**What:** `LSW_RUNTIME_LTO` (CMake, off by default) compiles the `lswtcs` target's own sources with `-flto=2` and links
+with LTO, inside `build-nvpgo` so the PGO profile still matches. The generated game code, Mesa, FFmpeg, XMA and SPIR-V
+libraries stay plain objects. 1,142 `lto_priv` symbols in the ELF (none before); NRO 122.17 MB against 122.28 MB. The link
+warns that `__nx_exception_stack` changed size from libnx's 1 KB to the port's 64 KB; the final symbol is 64 KB, as before.
+`lswtcs_m0` (the M0 smoke test) no longer links since log140's `lsw_flush_mask`; unrelated, not built by the NRO target.
+
+**Emulator (quick route):** the same game as v0.6.0 in the same session (hub 796 frames); work per replay within the
+emulator's noise (Gungan_B draws +0.8 %, guest calls +2.5 %). Emulator times are not console times.
+
+**Console test asked (docked):** `uamtest.nro` once (time per shader stage for the deko3d D1 gate), then four short
+sessions log148, log149lt, log149lt, log148 on the same route, read with `[THREADCPU]` (render thread and Mesa worker per
+replay), ns per guest call and heavy-frame FPS. log148's NRO was repacked from its kept ELF (byte-identical to the one staged
+for run 137) into its own folder, launched by a second four-core forwarder.
