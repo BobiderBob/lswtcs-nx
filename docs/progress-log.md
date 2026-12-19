@@ -5947,3 +5947,53 @@ emulator's noise (Gungan_B draws +0.8 %, guest calls +2.5 %). Emulator times are
 sessions log148, log149lt, log149lt, log148 on the same route, read with `[THREADCPU]` (render thread and Mesa worker per
 replay), ns per guest call and heavy-frame FPS. log148's NRO was repacked from its kept ELF (byte-identical to the one staged
 for run 137) into its own folder, launched by a second four-core forwarder.
+
+## log150: register-local copies of hot game functions (A/B state `l`); one PGO cycle with Mesa included (19 December 2026)
+
+**Why:** two items from the 18 December ranking in [CPU_ROADMAP.md](reviews/CPU_ROADMAP.md). (1) In the generated code the
+argument registers (r3-r10, f1-f13, v0-v13) and r1 live in `PPCContext`, and in loops GCC stores and reloads them every pass
+(console asm of `sub_8231ED30`'s copy loop: `ctx.r5`/`ctx.r10` stored and `ctx.r5` reloaded each pass). renut_nx_ultimate_base
+copies hot functions with those registers in locals (LOTR test 9: main thread -15.9 %, 90 % -20.3 to -11.5). (2) Mesa's
+worker spends 60 % of its time in Mesa's own code and the render thread 11 % (run 112, hwprof by library), and Mesa was built
+-O2 without a profile.
+
+**Register-local copies:**
+- `workspace-tools/hot_guest_functions.py`: leaf samples per generated function from archived `hwprof.txt` files (runs 112,
+  129-137): 1,435 functions with 20+ samples, 97.9 % of the generated-code samples.
+- `workspace-tools/localize_guest_regs.py`: inside a listed function, the context registers used inside a loop become locals,
+  stored back before calls, returns and any other use of `ctx`, and reloaded after calls (forward data flow over labels, gotos,
+  if/else blocks and switches). Functions without a loop are left as generated: there each register goes through `ctx` about
+  once either way, and the extra locals only spill (with every register local, the largest leaf `sub_8231D470` had +9 %
+  memory operations in a one-unit comparison).
+- `workspace-tools/localize_pick.py` compiles every candidate in both forms (GameCode's flags, no profile) and keeps a copy only
+  with no more memory operations and at most 2 % more instructions: 267 of 582. Kept set: memory operations 39,242 -> 36,126
+  (-7.9 %), instructions 138,659 -> 136,586; weighted by samples -10.9 % memory operations. They hold 30.4 % of the
+  generated-code samples (`sub_8231ED30` 287 -> 274, `sub_8250F2B0` 316 -> 164, `sub_82302EE0` 269 -> 221). List:
+  `source/switch/localize_hot.txt`.
+- Each copy keeps the generated function beside it (`__imp__sub_X__o`) and runs it while `lsw_loc_on` is 0: A/B state `l`
+  (`kernel_stubs.cpp`, `gl_backend.cpp`), `LSWTCS_LOCREGS=0/1` to force either. Not in the built-in player settings.
+
+**Mesa with a profile:** `source/switch/tools/build_mesa_pgo.sh generate|use DIR` builds the unpacked, edited Mesa tree a
+second time in `mesa/bp` (a short fixed folder: the `.gcda` names hold it, and generate and use must match) with the game's
+profile flags; the counters go to the `gcov_info` section that `lsw_pgo.cpp` already streams. `LSW_MESA_CACHE_LIB` is now a
+cache path, so a build folder can link `install-pgo-generate` or `install-pgo-use`; `LSW_TEST_LABEL` names a build folder's
+NACP version.
+
+**The cycle (build-nv150, profile private/p150):** game code, runtime (LTO) and Mesa instrumented (`log150g`; 1,164 objects,
+504 of them Mesa); the full emulator route with `l` alternating every 6 s, so both forms are counted; `tools/pgo_merge.py`;
+Mesa and the game built with the profile (`log150`). No missing or mismatched profile in the game build; Mesa has 264
+functions in `.text.hot` (none in the plain build). The profile is from the emulator, not a console session as `private/pn`
+(run 96): guest code and Mesa run the same paths there, but timing-dependent waits differ.
+
+**Emulator (quick route, `LSWTCS_LOCREGS=0` and `=1`, warm and cold caches):** the same game as the baseline in every
+finished run. Four boots right after the build ended with the emulator stopping on `NvIoctlNotImplementedException`
+(`0x80804816`, `nvioctlChannel_GetErrorInfo`): `bo_check.cpp` asks for the channel's error info when a kickoff takes 100 ms
+or more (log81), and Ryujinx does not implement that ioctl. Kickoffs that slow happen while the PC is busy (a new NRO's first
+JIT pass); the same build then booted seven times in a row. Not related to this build's changes. The instrumented build's
+emulator run had +9 % to +18 % guest calls per replay: idle guest threads spin more while the renderer is slower.
+
+**Console test asked (docked):** `PEDIDO_TESTE_log150.md` joins the log149lt request, which had not been played: uamtest,
+then six short sessions log148, log149lt, log150, log150, log149lt, log148. `hardware-ab.env` alternates base and base+`l`;
+builds before log150 ignore `l`, so in their sessions the two states are an A/A. Read: `l` against base inside the log150
+sessions (ns per guest call, heavy-frame FPS, main thread CPU); log150 against log149lt for the new profile and Mesa's
+(`[THREADCPU]` render thread and Mesa worker per replay, heavy-frame FPS); log149lt against log148 as before.
