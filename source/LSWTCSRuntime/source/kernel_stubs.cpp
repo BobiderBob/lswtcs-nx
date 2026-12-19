@@ -6001,6 +6001,21 @@ extern "C" void lsw_flush_ab_set(int on) {
         fflush(stdout);
     }
 }
+// 'l' (log150): register-local copies of hot generated functions (workspace-tools/localize_guest_regs.py). Each copy keeps the
+// generated function beside it and runs it instead while this is 0. LSWTCS_LOCREGS=1: copies in every state; =0: originals in
+// every state; unset: the letter decides. Starts at 1, so a build without A/B states runs the copies.
+extern "C" unsigned char lsw_loc_on = 1;
+extern "C" void lsw_loc_ab_set(int on) {
+    static const int env = [] { const char* e = getenv("LSWTCS_LOCREGS"); return e ? (e[0] == '1' ? 1 : 0) : -1; }();
+    const bool v = env >= 0 ? env == 1 : on != 0;
+    __atomic_store_n(&lsw_loc_on, (unsigned char)(v ? 1 : 0), __ATOMIC_RELAXED);
+    static int shown = -1;
+    if (int(v) != shown) {
+        shown = int(v);
+        printf("[LOCREGS] %s\n", v ? "register-local copies of hot guest functions" : "generated guest functions");
+        fflush(stdout);
+    }
+}
 // 'a': the draw record zeroed over its head and tail only (see the record site). Without 'a', or with LSWTCS_RECZERO=1: the whole
 // 1,776 B, as before.
 static_assert(offsetof(LswGpuDrawRec, ps_writes_depth) == offsetof(LswGpuDrawRec, vs_smp) + sizeof(LswGpuDrawRec::vs_smp),

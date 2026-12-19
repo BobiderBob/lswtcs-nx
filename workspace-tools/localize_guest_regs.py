@@ -25,7 +25,7 @@ Functions are refused (left as generated) when the parser meets a form it does n
 that shares its line with a statement inside a conditional block, setjmp/longjmp, or the address of a register taken.
 
 Usage:
-  localize_guest_regs.py OUTPUT_DIR --list HOT.txt [--no-ab] [--dry]   apply (originals of changed files are kept in
+  localize_guest_regs.py OUTPUT_DIR --list HOT.txt [--no-ab] [--all] [--dry]   apply (originals of changed files are kept in
                                                                          OUTPUT_DIR/localize_orig/, once)
   localize_guest_regs.py OUTPUT_DIR --revert                             put the kept originals back
   localize_guest_regs.py --selftest                                       transform a sample and check the output
@@ -48,6 +48,7 @@ IF_BLOCK = re.compile(r"^if \(.*\) \{$")
 SWITCH = re.compile(r"^switch \(.*\) \{$")
 CASE = re.compile(r"^(case [^:]+|default):$")
 ASSIGN_OPS = r"(?:=(?!=)|\+=|-=|\*=|/=|%=|\|=|&=|\^=|<<=|>>=)"
+LOOPS_ONLY = True
 CALL_MACROS = re.compile(r"\b(PPC_CALL_INDIRECT_FUNC|PPC_CALL_FUNC)\s*\(")
 UNKNOWN_FORMS = re.compile(r"\b(setjmp|longjmp|__builtin_setjmp|__builtin_longjmp|lswtcs_compile_abort)\b")
 
@@ -147,7 +148,26 @@ def transform(name, lines):
     first = next((i for i, l in enumerate(body) if l.strip()), None)
     if first is None or body[first].strip() != "PPC_FUNC_PROLOGUE();":
         return None, "no prologue"
-    rbody = [CTX_REG.sub(lambda m: "l_" + m.group(1), l) for l in body]
+    # Only registers used inside a loop (between a label and a jump back to it): there the context traffic repeats every
+    # pass. In straight-line code each register goes through ctx about once either way, and more locals only add spills
+    # (log150's unit comparison: with every register of the function local, the largest leaf, sub_8231D470, had +9 %
+    # memory operations, while the copy loop of sub_8231ED30 lost its two stores and a load a pass).
+    ocodes = [strip_comment(l) for l in body]
+    olabels = {m.group(1): i for i, c in enumerate(ocodes) if (m := LABEL.match(c))}
+    loops = [(olabels[m.group(1)], i) for i, c in enumerate(ocodes)
+             if (m := re.search(r"goto (loc_[0-9A-F]+);", c)) and olabels.get(m.group(1), len(ocodes)) <= i]
+    if LOOPS_ONLY:
+        if not loops:
+            return None, "no loop"
+        inside = set()
+        for a, b in loops:
+            for c in ocodes[a:b + 1]:
+                inside.update(CTX_REG.findall(c))
+        regs = [r for r in regs if r in inside]
+        if not regs:
+            return None, "no context register in a loop"
+    chosen = set(regs)
+    rbody = [CTX_REG.sub(lambda m: "l_" + m.group(1) if m.group(1) in chosen else m.group(0), l) for l in body]
     codes = [strip_comment(l) for l in rbody]
     close = match_braces(codes)
     if close is None:
@@ -371,6 +391,8 @@ def main(argv):
         if p and not p[0].startswith("#"):
             hot.add(p[0])
     ab = "--no-ab" not in argv
+    global LOOPS_ONLY
+    LOOPS_ONLY = "--all" not in argv
     dry = "--dry" in argv
     total, refused = 0, {}
     files = sorted(out_dir.glob("ppc_recomp.*.cpp"), key=lambda p: int(p.suffixes[0][1:]))
@@ -427,6 +449,8 @@ loc_82000010:
 
 
 def selftest():
+    global LOOPS_ONLY
+    LOOPS_ONLY = False   # the sample checks the data flow on every register
     lines = SAMPLE.splitlines(keepends=True)
     new, why = transform("sub_82000000", lines)
     text = "".join(new)

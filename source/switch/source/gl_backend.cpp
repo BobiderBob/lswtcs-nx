@@ -77,6 +77,7 @@ extern "C" void lsw_walk_float_set(int on);   // kernel_stubs.cpp
 extern "C" void lsw_walk_core0_set(int on);   // kernel_stubs.cpp, state y (log138)
 extern "C" void lsw_flush_ab_set(int on);      // kernel_stubs.cpp, state ! (log140): FZ off, no flush toggle writes FPCR
 extern "C" void lsw_reczero_ab_set(int on);    // kernel_stubs.cpp, state a (log140): draw record zeroed over head and tail only
+extern "C" void lsw_loc_ab_set(int on);       // kernel_stubs.cpp, state l (log150): register-local copies of hot guest functions
 extern "C" void lsw_constpath_ab_set(int on);  // gl_bridge.cc, state s (log140): float constants packed by runs, put_block compares skipped
 extern "C" void lsw_ring_early_set(int on);   // kernel_stubs.cpp
 extern "C" volatile int lsw_nvc0_cb_dedupe;   // mesa_cbdedupe_edits.py
@@ -3992,6 +3993,7 @@ void ab_cycle_tick() {
     // log140, three cuts from the LEGO LOTR port (lotr360-nx builds 229-231; there '!' as here, '&' and '=' meant the old paths):
     lsw_flush_ab_set(has('!'));     // !: FZ stays off, the generated flush toggles never write FPCR (tune_tcs360_context.py --flush-mask)
     lsw_reczero_ab_set(has('a'));   // a: the draw record zeroed over its head and tail, not its texture and sampler tables
+    lsw_loc_ab_set(has('l'));       // l (log150): register-local copies of hot guest functions (workspace-tools/localize_guest_regs.py)
     lsw_constpath_ab_set(has('s')); // s: float constants packed by runs; put_block skips compares that almost never match
     lsw_nvc0_cb_dedupe = has('B');   // B: nouveau skips constant buffer binds that change nothing (mesa_cbdedupe_edits.py)
     lsw_nvc0_zcull = has('c');   // c (log62): ZCULL set up in nouveau (mesa_zcull_edits.py); out after run 62, exact but no gain

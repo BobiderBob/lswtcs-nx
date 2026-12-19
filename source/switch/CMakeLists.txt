@@ -370,7 +370,10 @@ endif()
 # switch-mesa: glad (GL loader), EGL, glapi, nouveau DRM (devkitPro portlibs).
 # switch-mesa rebuilt with Mesa's shader disk cache (tools/build_mesa.sh) is preferred when present:
 # its libEGL/libglapi come first on the link path; it needs zlib. Else the stock devkitPro package.
-set(LSW_MESA_CACHE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/mesa/build/install/opt/devkitpro/portlibs/switch/lib")
+# A cache variable since log150: tools/build_mesa_pgo.sh installs Mesa built with a profile beside it (install-pgo-generate,
+# install-pgo-use), and a build folder can link one of those instead.
+set(LSW_MESA_CACHE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/mesa/build/install/opt/devkitpro/portlibs/switch/lib" CACHE PATH
+    "Folder of the rebuilt switch-mesa libraries (libEGL.a, libglapi.a)")
 # Absolute paths: the devkitPro toolchain file puts the stock portlibs lib dir first on the -L path.
 if(EXISTS "${LSW_MESA_CACHE_LIB}/libEGL.a")
     message(STATUS "LSWTCS: linking switch-mesa with shader disk cache from ${LSW_MESA_CACHE_LIB}")
@@ -460,6 +463,11 @@ else()
         elseif(LSW_PGO STREQUAL "use")
             set(LSW_NACP_VERSION "0.0.99-log95pgo")   # build 3: optimised with run 96's counts
         endif()
+    endif()
+    # A build folder with its own test label (log150: build-nv150, a PGO cycle of its own) names it here; 15 characters fit.
+    set(LSW_TEST_LABEL "" CACHE STRING "Test build label for the NACP, e.g. log150 (empty: the name above)")
+    if(LSW_TEST_LABEL)
+        set(LSW_NACP_VERSION "0.0.99-${LSW_TEST_LABEL}")
     endif()
     # A release (docs/RELEASING.md) carries its own version instead of the test build's name.
     set(LSW_RELEASE_VERSION "" CACHE STRING "Release version for the NACP, X.Y.Z (empty: the test build's name)")
