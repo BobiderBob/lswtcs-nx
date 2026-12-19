@@ -486,6 +486,8 @@ target_compile_options(lswtcs_m0 PRIVATE ${LSW_ARCH_FLAGS} ${LSW_COMPAT} -O2 -g 
 target_link_libraries(lswtcs_m0 PRIVATE GameCode)
 target_link_options(lswtcs_m0 PRIVATE -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all)
 nx_create_nro(lswtcs_m0 NACP lswtcs.nacp)
+# nx_create_nro adds its NRO target to ALL, which would build the M0 ELF on every plain make.
+set_target_properties(lswtcs_m0_nro PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 if(LSW_DEKO_BACKEND)
     target_link_libraries(lswtcs PRIVATE lsw_deko_extent)

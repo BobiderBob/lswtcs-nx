@@ -8,6 +8,10 @@
 #include "ppc_config.h"
 #include "ppc_context.h"
 
+// The generated code's FZ toggles read this hidden symbol, which the runtime (kernel_stubs.cpp) defines; M0 links no
+// runtime, and --unresolved-symbols=ignore-all does not cover hidden symbols.
+extern "C" uint32_t lsw_flush_mask = uint32_t(PPCFPSCRRegister::FlushMask);
+
 static FILE* g_log;
 #define LOG(...) do { printf(__VA_ARGS__); if (g_log) { fprintf(g_log, __VA_ARGS__); fflush(g_log); } consoleUpdate(NULL); } while (0)
 
