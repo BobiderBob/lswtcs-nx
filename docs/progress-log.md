@@ -6024,5 +6024,7 @@ uamtest's `out.bin`/`log.txt` and the other five sessions (log148, log149lt, the
 - **log150 against log148** (run 137, also handheld): ns per guest call 121 (119 to 125) against 123; heavy frame time
   -1.8 % (90 % -10.4 to +44.4). No gain claimed.
 - One `[GPUSUBMIT]` (386 ms): both error-state calls failed again (0xEA01, 0x275C), as in every earlier run.
-- **Still needed for the A/B:** the request's docked sessions (log148, log149lt, log150, log150, log149lt, log148) and uamtest's
-  output. The staged files are unchanged.
+- **Request cut to one session:** one docked log150 session of about 10 minutes, with nothing new to copy. State `l` is an
+  in-run A/B, so that session reads it alone. The new profile with Mesa and the runtime LTO cannot be switched at run time:
+  without a second build in the same mode they stay unmeasured and out of the defaults. An optional docked log148 session
+  right after gives a rough comparison between the two builds. uamtest is left out of this request.
