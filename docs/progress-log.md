@@ -6006,3 +6006,23 @@ A kickoff of 100 ms or more still prints `[GPUSUBMIT]` with its time, entries an
 the error-info ioctl (`0x80804816`) is not implemented and stopped the emulator when a boot was slow (four log150 boots).
 The staged log150 NRO keeps the old call: on the console it only adds two failed calls after a slow submit. The change is
 in the next build.
+
+## Run 138: log150 on the console (handheld, 19 December 2026)
+
+One session of the log150 request came back (`run138-log150`): log150, **handheld** (CPU 1020, GPU 460.8, memory 1331.2 MHz),
+2.2 min, no crash; hub, then Gungan_A and 74 s of Gungan_B. States base and base+`l`, 6 s each; 7 visits of 1300+ draws (44 s).
+uamtest's `out.bin`/`log.txt` and the other five sessions (log148, log149lt, the second log150) did not come back.
+
+| heavy windows (100 k+ guest calls) | base | `l` |
+| --- | --- | --- |
+| main thread, ns per guest call, median | 125 (90 % 119 to 131), 4 windows | 119 (119 to 125), 3 windows |
+| FPS, 1300+ draws | 36.3 | 34.4 (-5.2 %, 90 % -16.4 to +2.9) |
+| load-matched speed, 1300+ draws | | -4.7 % (90 % -17.3 to +3.0) |
+
+- **`l`:** no reading. The intervals cross zero, there are only seven heavy windows, and handheld heavy frames are bound by
+  the GPU (load median 77 %, up to 97 %), so a CPU change cannot show in FPS there.
+- **log150 against log148** (run 137, also handheld): ns per guest call 121 (119 to 125) against 123; heavy frame time
+  -1.8 % (90 % -10.4 to +44.4). No gain claimed.
+- One `[GPUSUBMIT]` (386 ms): both error-state calls failed again (0xEA01, 0x275C), as in every earlier run.
+- **Still needed for the A/B:** the request's docked sessions (log148, log149lt, log150, log150, log149lt, log148) and uamtest's
+  output. The staged files are unchanged.
