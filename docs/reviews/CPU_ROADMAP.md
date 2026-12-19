@@ -798,3 +798,58 @@ have no counterpart here. Sorted by what they would need in this port:
 | Threading keys (striped handle lookup, futex critical sections, fast mutants, exact PulseEvent) | Gains only where the census counts thousands a second | This port runs guest threads on its own turn scheduler; the cases differ. Not taken |
 | Render-thread prefetch tricks, frames ahead, display sync | Measured slower or neutral on the console in several ports | Not taken: the base's own lesson |
 | Shader variant prediction | 90-99 % of variants from one race | Part of the deko3d move (D1); on Mesa the GLSL is game-derived and cannot ship, so a new player's first sight of each program still compiles |
+
+## Toward 60 FPS: what the LOTR rebase and the playbook add (18 December 2026)
+
+Read: the recomp playbook's guides 00, 04, 05 and 07 (their LOTR items), lotr360-nx's `docs/09-for-tcs-and-playbook.md`
+(T1-T10) and `docs/ultimate-rebase-timing.md`, and renut_nx_ultimate_base's `hand-and-machine-optimising-guide.md`,
+`optimising-functions.md`, `render-thread-turn-offs.md` and `ultimate-fixes.md` (GPL-3.0; techniques only).
+
+**Where the Mesa worker's time goes (new, PC only).** Run 112 (docked, log106), `hwprof.txt` leaf frames resolved with
+`addr2line` on the run's ELF, about 4,200 samples a thread:
+
+| Thread | Mesa | libdrm_nouveau | libnx | Runtime | Top functions |
+| --- | --- | --- | --- | --- | --- |
+| `mesa_worker` | 60 % | 10 % | 7 % | 18 % (mostly Mesa's `util`/`cso` helpers, which the split counts here) | `st_bind_ubos` 4.3 %, `nvc0_set_constant_buffer` 3.8 %, `nvc0_draw_vbo` 3.7 %, `nouveau_bufctx_reset` 2.2 % |
+| `render` | 11 % | 3 % | 10 % | 68 % | `replay` 11.9 %, `collect_units` 3.3 %, the program-key hash 2.2 %, `texture_prepass` 2.0 % |
+
+Mesa is built `--buildtype=plain` with `-O2` (devkitPro's cross file) and no profile: log98's PGO and log149lt's LTO cover
+the generated code and the runtime only. The worker (10-12 ms a heavy docked frame, runs 102 and 112) is on the docked
+critical path and has never been compiled with a profile.
+
+**Where 60 FPS can be reached, at the game's own picture and clocks:**
+- **Handheld:** heavy frames are the GPU's, about 27 ms at 460.8 MHz with no idle gap (run 101); the GPU survey closed in
+  run 137. The heavy-scene ceiling is about 36 FPS; 60 FPS only in light scenes and menus.
+- **Docked:** the GPU draws about 22 ms of a heavy frame (runs 102 and 112), so the heavy-scene ceiling is about 45 FPS
+  however fast the CPU side gets. Now about 35 FPS heavy, `Gungan_B` about 41, the hub about 55. 60 FPS in light and
+  medium scenes needs the render-thread and Mesa-worker chain cut (deko3d, or profiles on Mesa) and about 15-20 % off the
+  main thread (16-20 ms of a heavy frame).
+- LOTR reached about 30 FPS handheld through dynamic resolution and FSR (450-720 lines); a picture change is not taken here.
+
+**Candidates, ranked (frame rate):**
+1. **log149lt (runtime LTO), staged:** the render thread is 68 % runtime code. LOTR's PGO + LTO took its render thread from
+   21-24 to 14.7 ms a frame (this port already has PGO, so a smaller gain is expected). Docked test already asked.
+2. **PGO on Mesa (and libdrm_nouveau if its source builds here):** the Mesa worker's 70 %. Counting can run in the emulator:
+   the driver's paths are CPU code, the same there (LOTR trained its PGO in Ryujinx and the console confirmed the gain).
+   Mesa's objects compiled with the generate flags register in the same `gcov_info` section that `lsw_pgo.cpp` streams.
+   Cost: two Mesa builds and two or three links (about 3 hours on two jobs). Estimate, not measured: worker -10 to -20 %.
+3. **deko3d D2**, the main line: removes the Mesa worker and much of the replay's per-draw cost.
+4. **Register-local copies of hot guest functions** (the base's "machine copies": argument registers as locals, callees
+   inlined, for XenonRecomp's output): LOTR's main thread -15.9 % (90 % -20.3 to -11.5) and the game's draw worker -23.5 %
+   on the console. The main thread becomes the limit once 1-3 land; a new tool plus guard runs, so the largest cost here.
+5. **Census of the default A/B letters** that never act in gameplay (the base's render-thread turn-offs rule: a 0 over whole
+   sessions turns a check off without an A/B). Small, from logs already archived.
+6. **`LSW_HOT_ORDER_PGO_NAMES`** (in the tree, off): layout only; LOTR measured no change. A passenger NRO at most.
+
+**Stutters:**
+- First-sight shader compiles for a new player remain (returning players: no stall of 250 ms+ on the Gungan route since
+  run 110). A predicted catalogue, built on the console from the game's own files (game-derived, so not shipped), belongs
+  to D1 (`uam`, DKSH), not to Mesa.
+- The handheld menu stall (`known-issues.md`): lotr360-nx tied stuck GPU submits to many small card writes (T4), and this port
+  turned on the shader-cache packs (log146) and batched writes (log145) after the issue was documented. Runs 136-137 should
+  be read again with that in mind before the entry stays as it is.
+- LOTR's test-9 hitches came from the render thread waiting on a mutex held across a card write. Checked here: order.bin,
+  levels.bin and the nvc0 flush are written on the background file thread (`lsw_bg_submit_other`); nothing to change.
+
+**Not taken:** dynamic resolution and FSR (picture), CPU and memory clocks, the memory predictor (nothing at stock clocks),
+the base's core layout (LOTR: no difference), frames ahead and display sync (neutral in the base), BOLT.
