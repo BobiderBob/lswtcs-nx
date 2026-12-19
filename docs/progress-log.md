@@ -6028,3 +6028,26 @@ uamtest's `out.bin`/`log.txt` and the other five sessions (log148, log149lt, the
   in-run A/B, so that session reads it alone. The new profile with Mesa and the runtime LTO cannot be switched at run time:
   without a second build in the same mode they stay unmeasured and out of the defaults. An optional docked log148 session
   right after gives a rough comparison between the two builds. uamtest is left out of this request.
+
+## Run 139: log150 on the console (docked, 19 December 2026)
+
+One session (`run139-log150-dock`), docked (CPU 1020, GPU 768, memory 1600 MHz), 4.2 min, no crash; 193 s of Gungan_B.
+States base and base+`l`, 6 s each; 27 visits of 1300+ draws (151 s), 25 heavy `[THREADCPU]` windows.
+
+| docked heavy frames | base | `l` |
+| --- | --- | --- |
+| main thread, ns per guest call, median | 121 (90 % 120 to 122), 13 windows | 118 (116 to 121), 12 windows |
+| main thread CPU per replay, median | 19.01 ms | 18.68 ms |
+| render thread / Mesa worker CPU per replay | 14.58 / 9.71 ms | 14.73 / 9.86 ms |
+| FPS, 1300+ draws | 40.2 | 39.6 (-1.5 %, 90 % -5.9 to +2.3) |
+| load-matched speed, 1300+ draws | | -1.2 % (90 % -5.1 to +2.9) |
+
+- **`l`:** the main thread does the same work about 2 % cheaper (median ns per call -2.4 %, 90 % -4.0 to -0.9; on means
+  -1.6 %, -3.5 to +0.6), and FPS does not move. Docked heavy frames wait on the render thread (replay 20.9 ms in stretches
+  of 15 ms or more, the same in both states), not on the main thread, so a main-thread saving of 0.3 ms a replay cannot show.
+  `l` does not join the default; it stays a letter, to be read again once the render thread is no longer the limit.
+- **log150 against run 112** (log106, the last docked run, 16 November): heavy frame time -13.5 % (90 % -17.4 to -8.9);
+  CPU per heavy replay: Mesa worker 11.27 to 9.76 ms, render thread 15.37 to 14.63 ms, main thread 18.86 to 18.84 ms with
+  158 k guest calls against 146 k. That is every change from log107 to log150 together; the new profile with Mesa and the
+  runtime LTO are not separated from the rest.
+- Heavy-frame GPU per 1000 draws: 10.0 ms against 9.9 (GPU load median 67 %, up to 98 %).
