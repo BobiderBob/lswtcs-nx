@@ -5997,3 +5997,12 @@ then six short sessions log148, log149lt, log150, log150, log149lt, log148. `har
 builds before log150 ignore `l`, so in their sessions the two states are an A/A. Read: `l` against base inside the log150
 sessions (ns per guest call, heavy-frame FPS, main thread CPU); log150 against log149lt for the new profile and Mesa's
 (`[THREADCPU]` render thread and Mesa worker per replay, heavy-frame FPS); log149lt against log148 as before.
+
+## After log150: `[GPUSUBMIT]` no longer reads the channel's error state (19 December 2026)
+
+A kickoff of 100 ms or more still prints `[GPUSUBMIT]` with its time, entries and syncpoint, but no longer calls
+`nvGpuChannelGetErrorNotification` and `nvGpuChannelGetErrorInfo`. On the console both calls failed in every one of the
+1,260 `[GPUSUBMIT]` lines kept from runs 100-135 (0xEA01 and 0x275C), so they never told whether the GPU faulted; in Ryujinx
+the error-info ioctl (`0x80804816`) is not implemented and stopped the emulator when a boot was slow (four log150 boots).
+The staged log150 NRO keeps the old call: on the console it only adds two failed calls after a slow submit. The change is
+in the next build.

@@ -560,8 +560,7 @@ bool active(uint32_t id) {
 }  // namespace gpuprobe
 
 // log81: GPU submits. Runs 82-83: freezes of 1.9 and 3.6 s with Mesa's GL thread blocked in nvGpuChannelKickoff (88 % of its samples)
-// and the GPU load reading 0 %. Counts every submit and its time; one of 100 ms or more prints [GPUSUBMIT] with the channel's
-// error notification and error info, which say whether the GPU faulted (a fault would point at a buffer freed too early).
+// and the GPU load reading 0 %. Counts every submit and its time; one of 100 ms or more prints [GPUSUBMIT] with its time.
 uint64_t g_kick_n = 0, g_kick_ns = 0, g_kick_slow = 0, g_kick_max = 0;   // GL thread (one channel per pushbuf; benign races)
 // Submits of 100 ms or more, for sd_pack.cpp's and sd_io.cpp's per-minute lines (from lotr360-nx source/switch/source/bo_check.cpp).
 uint64_t g_kick_long = 0, g_kick_long_ns = 0;
@@ -603,14 +602,11 @@ extern "C" Result __wrap_nvGpuChannelKickoff(NvGpuChannel* c) {
         g_kick_long_ns += ns;
         static uint32_t logged = 0;
         if (logged++ < 50) {
-            NvNotification note{};
-            NvError err{};
-            const Result rn = nvGpuChannelGetErrorNotification(c, &note);
-            const Result re = nvGpuChannelGetErrorInfo(c, &err);
-            std::printf("[GPUSUBMIT] kickoff took %.1f ms (rc 0x%X, %u entries, syncpoint %u value %u+%u) | error notification rc 0x%X "
-                        "type %u info16 %u status 0x%X | error info rc 0x%X type %u info %08X %08X %08X %08X\n",
-                        ns / 1e6, rc, entries, c->fence.id, c->fence.value, c->fence_incr, rn, note.info32, note.info16, note.status,
-                        re, err.type, err.info[0], err.info[1], err.info[2], err.info[3]);
+            // log151: the channel's error notification and error info are no longer read. On the console both calls failed in
+            // every one of 1,260 [GPUSUBMIT] lines (0xEA01 and 0x275C, runs 100-135), and Ryujinx stops the emulator on the
+            // error-info ioctl (NvIoctlNotImplementedException, 0x80804816) when a kickoff this slow happens while booting.
+            std::printf("[GPUSUBMIT] kickoff took %.1f ms (rc 0x%X, %u entries, syncpoint %u value %u+%u)\n",
+                        ns / 1e6, rc, entries, c->fence.id, c->fence.value, c->fence_incr);
             std::fflush(stdout);
         }
     }
