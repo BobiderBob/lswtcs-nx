@@ -24,9 +24,11 @@ Confirm task and file ownership with the human collaborators before concurrent i
 - Preserve existing checkout/branch, tested artifacts, GameCode objects/PCH and
   current settings. Maximum two compilation jobs; start with one. Work in this
   separate copy and return a reviewable patch, not a replacement tree.
-- Do not share game data/full generated output, saves, keys, memory captures,
-  shader packs, SDK/compiler binaries, Git history/account metadata or personal
-  paths. Preserve required upstream license/credit notices.
+- Game data, generated output, saves, keys, memory captures, shader packs and
+  SDK/compiler binaries may be used for builds when explicitly authorized by the
+  project owner in the current session. Do not distribute these externally or
+  commit them to public repositories. Preserve required upstream license/credit
+  notices. Do not share personal paths or Git history/account metadata.
 - Do not run historical cleanup/process-stop helpers blindly. Stop only processes
   you launched, after matching PID, executable path and start time.
 - At checkpoints place the work in W0–W5, name the checklist behind percentages,

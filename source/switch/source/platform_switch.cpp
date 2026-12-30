@@ -31,7 +31,7 @@ extern "C" void lsw_pgo_start(unsigned long long run_id);   // lsw_pgo.cpp (log9
 extern "C" void lsw_pgo_exit();
 #endif
 static const char* g_launch_path = nullptr;   // argv[0] from the launcher (log91: "4k" in it selects 4 KB guest pages)
-#ifndef LSW_DEKO_BACKEND
+#if !defined(LSW_DEKO_BACKEND) && !defined(LSW_NO_BO_CHECK)
 extern "C" void lsw_bo_check_init(uint64_t);
 extern "C" void lsw_bo_check_dump(FILE*, const uintptr_t*, size_t);
 extern "C" void lsw_bo_check_finish();
@@ -487,7 +487,7 @@ extern "C" void __libnx_exception_handler(ThreadExceptionDump* ctx) {
                     brk == reinterpret_cast<char*>(-1) ? -1LL : (long long)((fake_heap_end - brk) >> 20));
         }
         for (int i = 0; i < 29; ++i) fprintf(o, "[CRASH] x%-2d=0x%016llX\n", i, (unsigned long long)ctx->cpu_gprs[i].x);
-#ifndef LSW_DEKO_BACKEND
+#if !defined(LSW_DEKO_BACKEND) && !defined(LSW_NO_BO_CHECK)
         if (o == f) {
             uintptr_t registers[29];
             for (int i = 0; i < 29; ++i) registers[i] = ctx->cpu_gprs[i].x;
@@ -697,7 +697,7 @@ extern "C" bool lsw_switch_init() {
     lsw_hw_monitor_start();
     lsw_hw_profiler_start();
     lsw_boot_mark("hardware monitor and profiler started");
-#ifndef LSW_DEKO_BACKEND
+#if !defined(LSW_DEKO_BACKEND) && !defined(LSW_NO_BO_CHECK)
     lsw_bo_check_init(g_run_id);
     lsw_boot_mark("buffer check ready");
 #endif
@@ -892,12 +892,16 @@ void to_hex(const uint8_t* d, size_t n, char* out) {
 }  // namespace
 
 // A full-screen message (libnx console) that waits for Plus; the caller then ends the process. Only before the renderer
-// starts.
+// starts. On Switch 2 the software console must NOT be started while OunceVK is live: consoleInit claims the whole
+// GSV root and every later GPU open fails with 0x200F3 (learnings.md section 2). The message goes to the SD log
+// instead and the process still waits for Plus.
 extern "C" void lsw_switch_fatal_screen(const char* title, const char* body) {
     printf("[FATAL] %s\n%s\n", title, body);
     fflush(stdout);
     if (g_stdout_log) fflush(g_stdout_log);
+#ifndef __SWITCH2__
     consoleInit(nullptr);
+#endif
     printf("\n\n  LEGO Star Wars: The Complete Saga\n\n  %s\n\n", title);
     for (const char* p = body; *p;) {
         const char* nl = strchr(p, '\n');
@@ -907,17 +911,23 @@ extern "C" void lsw_switch_fatal_screen(const char* title, const char* body) {
         p = nl + 1;
     }
     printf("\n  Press + to close.\n");
+#ifndef __SWITCH2__
     consoleUpdate(nullptr);
+#endif
     padConfigureInput(8, HidNpadStyleSet_NpadStandard);
     PadState pad;
     padInitializeAny(&pad);
     while (appletMainLoop()) {
         padUpdate(&pad);
         if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
+#ifndef __SWITCH2__
         consoleUpdate(nullptr);
+#endif
         svcSleepThread(16'000'000);
     }
+#ifndef __SWITCH2__
     consoleExit(nullptr);
+#endif
 }
 
 // Every file the game needs is on the card, with the supported release's sizes. default.xex is checked when it is read.
@@ -1046,7 +1056,7 @@ int main(int argc, char** argv) {
     lsw_save_shutdown();
     const int rc = int(intptr_t(result));
     printf("[NX] main returning %d run=%016llX\n", rc, (unsigned long long)g_run_id);
-#ifndef LSW_DEKO_BACKEND
+#if !defined(LSW_DEKO_BACKEND) && !defined(LSW_NO_BO_CHECK)
     lsw_bo_check_finish();
 #endif
     if (g_stdout_log) fflush(g_stdout_log);

@@ -45,7 +45,9 @@
 #include "xxhash.h"
 
 extern uint8_t* g_base;
+#ifndef LSW_NO_BO_CHECK
 extern "C" void lsw_bo_check_progress(uint64_t swaps);
+#endif
 void host_audio_hold(bool on);   // audio_switch.cpp: pause the device feed while programs build
 extern std::atomic<uint32_t> g_frame_marks;   // win32_switch.cpp: tester marks (ZL+ZR+left stick)
 extern std::atomic<uint32_t> g_capture_request;   // win32_switch.cpp: capture combos, 1 light, 2 full
@@ -87,6 +89,22 @@ extern "C" unsigned long long lsw_nvc0_zcull_binds, lsw_nvc0_zcull_inval, lsw_nv
 // The A/B state's tag in hwprof.txt (hw_profiler.cpp): 0 none, 1-7 the index in LSWTCS_ABSTATES plus one, 9-15 in LSWTCS_ABSTATES2. Printed on each [ABCYCLE] line.
 extern "C" { volatile uint32_t lsw_ab_tag = 0; }
 extern "C" unsigned long long lsw_nvc0_cb_sets, lsw_nvc0_cb_same, lsw_nvc0_cb_barriers, lsw_nvc0_cb_serializes;
+#ifdef __SWITCH2__
+// Switch 2 (libounce + OunceVK): there is no patched switch-mesa in the process, so the mesa-patch
+// symbols are defined locally (learnings.md section 8). Flags and counters stay zero; the env-flag,
+// log and bench/AB paths stay linkable. lsw_glthread_call runs the job inline: OunceVK's Zink runs
+// its own worker threads and GLPIPE stays off (enable_glthread returns early).
+extern "C" {
+volatile int lsw_nvc0_cb_dedupe = 0;
+volatile int lsw_nvc0_zcull = 0;
+volatile int lsw_nvc0_rt_compress = 0;
+unsigned long long lsw_nvc0_zcull_binds = 0, lsw_nvc0_zcull_inval = 0, lsw_nvc0_zcull_inval_fp = 0,
+    lsw_nvc0_zcull_forgets = 0, lsw_nvc0_zcull_unsupported = 0, lsw_nvc0_zcull_clamped = 0;
+unsigned long long lsw_nvc0_cb_sets = 0, lsw_nvc0_cb_same = 0, lsw_nvc0_cb_barriers = 0, lsw_nvc0_cb_serializes = 0;
+int lsw_glthread_call(void (*fn)(void*), void* arg) { if (fn) fn(arg); return 0; }
+EGLBoolean lsw_egl_swap_buffers_worker(EGLDisplay dpy, EGLSurface surface) { return eglSwapBuffers(dpy, surface); }
+}
+#endif
 extern "C" void lsw_ab_stat_report(const char* state, unsigned long long replay);   // kernel_stubs.cpp: [ABSTAT]
 extern "C" void lsw_shm_age_set(int on);                       // kernel_stubs.cpp: E (settled pages hashed one frame in 4)
 extern "C" void lsw_quantum_div_set(int n);                    // kernel_stubs.cpp: Q (a guest thread switch every 4th quantum)
@@ -6143,6 +6161,13 @@ void glsync_report(uint32_t replays) {
     g_glsync_used = 0;
 }
 void enable_glthread() {
+#ifdef __SWITCH2__
+    // Switch 2 (OunceVK): switch-mesa's glthread internals (_glapi_get_context, _glapi_get_dispatch,
+    // _glapi_set_dispatch, _mesa_get_dispatch, _mesa_glthread_init) do not exist; Zink runs its own
+    // worker threads. GLPIPE stays off, the render thread issues GL directly (learnings.md section 8).
+    printf("[GL] glthread off on Switch 2 (OunceVK runs its own threads)\n");
+    return;
+#else
     // Default ON since the 2026-10-09 hardware run (render thread median 22.8 -> 15.1 ms, p90 43.9 -> 22.0 ms per
     // in-game frame; less stutter). LSWTCS_GLTHREAD=0 turns it off. Needs switch-mesa built with
     // switch/mesa/mesa_glthread_edits.py: stock switch-mesa has no st_manager::set_background_context, so the
@@ -6168,6 +6193,7 @@ void enable_glthread() {
     }
     g_glpipe = after != before && env_on("LSWTCS_GLPIPE", false);
     if (g_glpipe) printf("[GL] glthread pipeline ON: fences, arena upload and swap run on the worker (LSWTCS_GLPIPE=1)\n");
+#endif  // __SWITCH2__
 }
 
 // Frames queued on the GPU (LSWTCS_GLMAXQUEUE, default 1; 0 = no limit): wait until the GPU has finished the
@@ -6341,7 +6367,9 @@ void render_thread_main() {
             }
         }
         if ((++swaps % 600) == 0) {
+#ifndef LSW_NO_BO_CHECK
             lsw_bo_check_progress(swaps);
+#endif
             printf("[GL] render thread: %llu swaps (%llu failed), guest swaps %llu\n", (unsigned long long)swaps,
                    (unsigned long long)g_swap_fail.load(), (unsigned long long)presented);
             fflush(stdout);
