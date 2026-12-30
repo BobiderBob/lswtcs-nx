@@ -1,6 +1,9 @@
 // Switch platform layer: process entry, data directory, env file, logging, guest memory window,
 // thread stacks. GPU / audio backends live in their own files (null_backends.cpp for M2).
 #include <switch.h>
+#if defined(__SWITCH2__)
+#include <kaihen.h>   // [Switch 2] ldr:ro session + MapJitImage: the kernel has no code-memory syscalls
+#endif
 #include "lsw_guest_layout.h"
 #include "lsw_save_platform.h"
 #include "lsw_xex_image.h"
@@ -31,7 +34,7 @@ extern "C" void lsw_pgo_start(unsigned long long run_id);   // lsw_pgo.cpp (log9
 extern "C" void lsw_pgo_exit();
 #endif
 static const char* g_launch_path = nullptr;   // argv[0] from the launcher (log91: "4k" in it selects 4 KB guest pages)
-#ifndef LSW_DEKO_BACKEND
+#if !defined(LSW_DEKO_BACKEND) && !defined(LSW_NO_BO_CHECK)
 extern "C" void lsw_bo_check_init(uint64_t);
 extern "C" void lsw_bo_check_dump(FILE*, const uintptr_t*, size_t);
 extern "C" void lsw_bo_check_finish();
@@ -487,7 +490,7 @@ extern "C" void __libnx_exception_handler(ThreadExceptionDump* ctx) {
                     brk == reinterpret_cast<char*>(-1) ? -1LL : (long long)((fake_heap_end - brk) >> 20));
         }
         for (int i = 0; i < 29; ++i) fprintf(o, "[CRASH] x%-2d=0x%016llX\n", i, (unsigned long long)ctx->cpu_gprs[i].x);
-#ifndef LSW_DEKO_BACKEND
+#if !defined(LSW_DEKO_BACKEND) && !defined(LSW_NO_BO_CHECK)
         if (o == f) {
             uintptr_t registers[29];
             for (int i = 0; i < 29; ++i) registers[i] = ctx->cpu_gprs[i].x;
@@ -697,7 +700,7 @@ extern "C" bool lsw_switch_init() {
     lsw_hw_monitor_start();
     lsw_hw_profiler_start();
     lsw_boot_mark("hardware monitor and profiler started");
-#ifndef LSW_DEKO_BACKEND
+#if !defined(LSW_DEKO_BACKEND) && !defined(LSW_NO_BO_CHECK)
     lsw_bo_check_init(g_run_id);
     lsw_boot_mark("buffer check ready");
 #endif
@@ -734,6 +737,13 @@ static double tlb_chain_ns(const uint8_t* p, size_t size, int loads) {
 }
 
 static void tlb_bench(uint8_t* guest) {
+#if defined(__SWITCH2__)
+    // The bench maps through svcCreateCodeMemory, which the Switch 2 kernel does not have;
+    // log91's 2 MB block question was a Switch 1 (A57) TLB experiment. Not rerouted through RO.
+    (void)guest;
+    printf("[TLBBENCH] skipped on Switch 2 (no code-memory syscalls)\n");
+    return;
+#else
     const char* e = getenv("LSWTCS_TLBBENCH");
     if (e && e[0] == '0') return;
     constexpr size_t kBlock = 0x200000, kSize = 32u << 20, kOff = 0x10000;
@@ -778,6 +788,7 @@ static void tlb_bench(uint8_t* guest) {
     if (res) { virtmemLock(); virtmemRemoveReservation(res); virtmemUnlock(); }
     free(raw[0]);
     free(raw[1]);
+#endif   // __SWITCH2__ bench skip
 }
 
 // ---- guest memory window ----------------------------------------------------------------------
@@ -790,6 +801,31 @@ static void tlb_bench(uint8_t* guest) {
 // 0x01000000 and 0x79600000 (near-null reads? not investigated yet; backed so hardware does not fault
 // where Windows read zeros). The 0xE0000000 pool is skipped when LSWTCS_HEAPBYPASS=0 (the run config).
 namespace {
+}
+
+// [Switch 2] The one mapping primitive for the guest window. The Switch 2 kernel has no
+// code-memory syscalls: svcCreateCodeMemory (0x4B) kills the process with "undefined system
+// call" (creport 2026-12-30 11-04-49, lsw_switch_guest_window+0x14c), and kaiHEN's policy
+// is that "the game's policy does not allow the code mapping syscalls; RO has those
+// syscalls" (libkaihen/JIT.md). The loader (RO) maps for us through the ldr:ro session
+// hbloader hands every NRO: MapJitImage -> svcMapProcessCodeMemory + svcSetProcessMemoryPermission.
+// One RW range over the whole span reproduces the Switch 1 MapOwner/Perm_Rw mapping exactly.
+// MapJitImage wants page-aligned heap pages as the source and keeps them inaccessible until
+// unmap -- the window code never touches or frees a backing after mapping, the contract it
+// already follows on Switch 1 (the backings are never freed; hbloader's ReleaseJitCode
+// unmaps the session's mappings when the NRO returns).
+static Result lsw_map_window_range(void* dst, void* src, size_t size) {
+#if defined(__SWITCH2__)
+    KaihenJitImageRange rng{};
+    rng.size = (u64)size;
+    rng.permission = Perm_Rw;
+    return kaihenMapJitImage(dst, src, size, &rng, 1);
+#else
+    Handle h;
+    Result rc = svcCreateCodeMemory(&h, src, size);
+    if (R_SUCCEEDED(rc)) rc = svcControlCodeMemory(h, CodeMapOperation_MapOwner, dst, size, Perm_Rw);
+    return rc;
+#endif
 }
 
 // log89: 2 MB pages for guest memory. The kernel maps a range with 2 MB block descriptors only where its virtual address and
@@ -827,9 +863,7 @@ extern "C" uint8_t* lsw_switch_guest_window(size_t size) {
             src = aligned_alloc(0x1000, r.size);
         }
         if (!src) { printf("[NX]   %-40s alloc 0x%llX FAILED\n", r.what, (unsigned long long)r.size); return nullptr; }
-        Handle h;
-        Result rc = svcCreateCodeMemory(&h, src, r.size);
-        if (R_SUCCEEDED(rc)) rc = svcControlCodeMemory(h, CodeMapOperation_MapOwner, w + r.off, r.size, Perm_Rw);
+        Result rc = lsw_map_window_range(w + r.off, src, r.size);
         if (R_FAILED(rc)) { printf("[NX]   %-40s map FAILED rc=0x%X\n", r.what, rc); return nullptr; }
         memset(w + r.off, 0, r.size);
         printf("[NX]   +0x%09llX %-40s %4llu MB, backing %p%s\n", (unsigned long long)r.off, r.what, (unsigned long long)(r.size >> 20),
@@ -848,9 +882,7 @@ extern "C" int lsw_switch_guest_map(uint32_t guest, uint32_t size) {
     if (!g_guest_window || !size || (guest & 0xFFFu) || (size & 0xFFFu) || uint64_t(guest) + size > g_guest_window_size) return 0;
     void* src = aligned_alloc(0x1000, size);
     if (!src) return 0;
-    Handle h;
-    Result rc = svcCreateCodeMemory(&h, src, size);
-    if (R_SUCCEEDED(rc)) rc = svcControlCodeMemory(h, CodeMapOperation_MapOwner, g_guest_window + guest, size, Perm_Rw);
+    Result rc = lsw_map_window_range(g_guest_window + guest, src, size);
     if (R_FAILED(rc)) { printf("[NX] guest map 0x%08X +0x%X FAILED rc=0x%X\n", guest, size, rc); free(src); return 0; }
     memset(g_guest_window + guest, 0, size);
     return 1;
@@ -892,12 +924,16 @@ void to_hex(const uint8_t* d, size_t n, char* out) {
 }  // namespace
 
 // A full-screen message (libnx console) that waits for Plus; the caller then ends the process. Only before the renderer
-// starts.
+// starts. On Switch 2 the software console must NOT be started while OunceVK is live: consoleInit claims the whole
+// GSV root and every later GPU open fails with 0x200F3 (learnings.md section 2). The message goes to the SD log
+// instead and the process still waits for Plus.
 extern "C" void lsw_switch_fatal_screen(const char* title, const char* body) {
     printf("[FATAL] %s\n%s\n", title, body);
     fflush(stdout);
     if (g_stdout_log) fflush(g_stdout_log);
+#ifndef __SWITCH2__
     consoleInit(nullptr);
+#endif
     printf("\n\n  LEGO Star Wars: The Complete Saga\n\n  %s\n\n", title);
     for (const char* p = body; *p;) {
         const char* nl = strchr(p, '\n');
@@ -907,17 +943,23 @@ extern "C" void lsw_switch_fatal_screen(const char* title, const char* body) {
         p = nl + 1;
     }
     printf("\n  Press + to close.\n");
+#ifndef __SWITCH2__
     consoleUpdate(nullptr);
+#endif
     padConfigureInput(8, HidNpadStyleSet_NpadStandard);
     PadState pad;
     padInitializeAny(&pad);
     while (appletMainLoop()) {
         padUpdate(&pad);
         if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
+#ifndef __SWITCH2__
         consoleUpdate(nullptr);
+#endif
         svcSleepThread(16'000'000);
     }
+#ifndef __SWITCH2__
     consoleExit(nullptr);
+#endif
 }
 
 // Every file the game needs is on the card, with the supported release's sizes. default.xex is checked when it is read.
@@ -1046,7 +1088,7 @@ int main(int argc, char** argv) {
     lsw_save_shutdown();
     const int rc = int(intptr_t(result));
     printf("[NX] main returning %d run=%016llX\n", rc, (unsigned long long)g_run_id);
-#ifndef LSW_DEKO_BACKEND
+#if !defined(LSW_DEKO_BACKEND) && !defined(LSW_NO_BO_CHECK)
     lsw_bo_check_finish();
 #endif
     if (g_stdout_log) fflush(g_stdout_log);

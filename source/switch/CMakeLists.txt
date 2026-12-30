@@ -283,6 +283,10 @@ set_source_files_properties(source/gl_xlate_cache.cc PROPERTIES OBJECT_DEPENDS "
 option(LSW_DEKO_BACKEND "Use the live native Deko renderer" OFF)
 if(LSW_DEKO_BACKEND)
     set(LSW_RENDERER_SOURCES source/deko_backend.cpp source/deko_resources.cpp)
+elseif(NINTENDO_SWITCH2)
+    # Switch 2 (libounce + OunceVK): no switch-mesa in the process, so no shim and no bo_check
+    # (nouveau DRM). LSW_NO_BO_CHECK=1 guards the platform sources (learnings.md section 8).
+    set(LSW_RENDERER_SOURCES source/gl_backend.cpp source/sd_pack.cpp source/sd_io.cpp)
 else()
     set(LSW_RENDERER_SOURCES source/gl_backend.cpp source/mesa_shim.cpp source/bo_check.cpp source/sd_pack.cpp source/sd_io.cpp)
 endif()
@@ -319,6 +323,9 @@ target_include_directories(lswtcs PRIVATE
     include/win32 "${RT}" "${RECOMP_OUTPUT}" "${LSW_ROOT}/LSWTCSRuntime/include" "${LSW_ROOT}/simde/simde"
     "${XENIA_ROOT}/third_party/xxhash" include "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(lswtcs PRIVATE LSW_ROOT_DIR="sdmc:/lswtcs" LSW_DATA_DIR="sdmc:/lswtcs")
+if(NINTENDO_SWITCH2)
+    target_compile_definitions(lswtcs PRIVATE LSW_NO_BO_CHECK=1)
+endif()
 target_compile_options(lswtcs PRIVATE ${LSW_ARCH_FLAGS} ${LSW_COMPAT} ${LSW_WIN32} -O2 -g -w -fno-strict-aliasing)
 # log91 B: game code from an output copy with tune_tcs360_context.py --fold-fast. The runtime includes output/ppc_context.h by a
 # fixed path (table form, the same addresses except the unmapped 0xE0000000), so it learns of the fold here: main.cpp then refuses
@@ -375,34 +382,50 @@ endif()
 set(LSW_MESA_CACHE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/mesa/build/install/opt/devkitpro/portlibs/switch/lib" CACHE PATH
     "Folder of the rebuilt switch-mesa libraries (libEGL.a, libglapi.a)")
 # Absolute paths: the devkitPro toolchain file puts the stock portlibs lib dir first on the -L path.
-if(EXISTS "${LSW_MESA_CACHE_LIB}/libEGL.a")
+if(NINTENDO_SWITCH2)
+    # Switch 2: libounce + OunceVK. The libounce toolchain puts the Switch 2 portlibs first, so
+    # -lEGL resolves to OunceVK's EGL (linker script -> libouncevk-gl). No glapi, no rebuilt Mesa,
+    # no nouveau DRM; zlib for sd_pack/gl_backend's PNG and shader-pack compression.
+    message(STATUS "LSWTCS: Switch 2 (libounce + OunceVK EGL, no switch-mesa)")
+    set(LSW_MESA_LIBS EGL z)
+elseif(EXISTS "${LSW_MESA_CACHE_LIB}/libEGL.a")
     message(STATUS "LSWTCS: linking switch-mesa with shader disk cache from ${LSW_MESA_CACHE_LIB}")
     set(LSW_MESA_LIBS "${LSW_MESA_CACHE_LIB}/libEGL.a" "${LSW_MESA_CACHE_LIB}/libglapi.a" z)
 else()
     message(STATUS "LSWTCS: stock switch-mesa (no shader disk cache; run tools/build_mesa.sh)")
     set(LSW_MESA_LIBS EGL glapi)
 endif()
+# The Switch 1 portlibs headers stay reachable (glad/glad.h lives there); the lib dir does not:
+# the libounce toolchain already puts the Switch 2 portlibs (OunceVK's libEGL) ahead of them.
 target_include_directories(lswtcs PRIVATE "$ENV{DEVKITPRO}/portlibs/switch/include")
-target_link_directories(lswtcs PRIVATE "$ENV{DEVKITPRO}/portlibs/switch/lib")
+if(NOT NINTENDO_SWITCH2)
+    target_link_directories(lswtcs PRIVATE "$ENV{DEVKITPRO}/portlibs/switch/lib")
+endif()
 if(LSW_DEKO_BACKEND)
     target_compile_definitions(lswtcs PRIVATE LSW_DEKO_BACKEND=1 LSW_GUEST_MEMORY_TRACKING=1)
     target_compile_definitions(GameCode PRIVATE LSW_GUEST_MEMORY_TRACKING=1)
     target_compile_definitions(lsw_xma PRIVATE LSW_GUEST_MEMORY_TRACKING=1)
     target_link_libraries(lswtcs PRIVATE GameCode lsw_spirv lsw_xma lsw_movie lsw_avcodec lsw_avutil deko3dd)
 else()
-    target_link_libraries(lswtcs PRIVATE GameCode lsw_spirv lsw_xma lsw_movie lsw_avcodec lsw_avutil glad ${LSW_MESA_LIBS} drm_nouveau)
+    if(NINTENDO_SWITCH2)
+        target_link_libraries(lswtcs PRIVATE GameCode lsw_spirv lsw_xma lsw_movie lsw_avcodec lsw_avutil glad ${LSW_MESA_LIBS})
+    else()
+        target_link_libraries(lswtcs PRIVATE GameCode lsw_spirv lsw_xma lsw_movie lsw_avcodec lsw_avutil glad ${LSW_MESA_LIBS} drm_nouveau)
+    endif()
     if(LSW_GUEST_NONVOLATILE)
         target_compile_definitions(lswtcs PRIVATE LSW_BUILD_GUEST_NV=1)   # the log line only; the runtime stays volatile
     endif()
-    target_link_options(lswtcs PRIVATE -Wl,--wrap=nouveau_bo_new -Wl,--wrap=nouveau_bo_name_ref
-        -Wl,--wrap=nouveau_bo_ref -Wl,--wrap=nouveau_bo_map -Wl,--wrap=nouveau_bo_wait
-        -Wl,--wrap=nvGpuChannelKickoff)   # log81: GPU submit times (bo_check.cpp)
+    if(NOT NINTENDO_SWITCH2)
+        target_link_options(lswtcs PRIVATE -Wl,--wrap=nouveau_bo_new -Wl,--wrap=nouveau_bo_name_ref
+            -Wl,--wrap=nouveau_bo_ref -Wl,--wrap=nouveau_bo_map -Wl,--wrap=nouveau_bo_wait
+            -Wl,--wrap=nvGpuChannelKickoff)   # log81: GPU submit times (bo_check.cpp)
+    endif()
     # From the LOTR port (lotr360-nx builds 270-274): the card traffic per thread and minute (sd_io.cpp, LSWTCS_SDIO=1) and the
     # 256 KB buffer for lsw_nvc0.bin (LSWTCS_NVC0BUF).
     target_link_options(lswtcs PRIVATE -Wl,--wrap=fsFileRead -Wl,--wrap=fsFileWrite -Wl,--wrap=fsFileFlush -Wl,--wrap=fsFsCreateFile
         -Wl,--wrap=fsFsRenameFile -Wl,--wrap=fsFsDeleteFile -Wl,--wrap=fsFsOpenFile
         -Wl,--wrap=fopen)
-    if(EXISTS "${LSW_MESA_CACHE_LIB}/libEGL.a")
+    if(NOT NINTENDO_SWITCH2 AND EXISTS "${LSW_MESA_CACHE_LIB}/libEGL.a")
         # Mesa's GLSL cache entries into one append-only file (sd_pack.cpp, LSWTCS_SDPACK). Stock Mesa has no disk cache.
         target_compile_definitions(lswtcs PRIVATE LSW_MESA_DISK_CACHE_WRAP=1)
         target_link_options(lswtcs PRIVATE -Wl,--wrap=disk_cache_put -Wl,--wrap=disk_cache_get)
@@ -434,13 +457,19 @@ if(LSW_RPMALLOC)
     add_library(lsw_rpmalloc OBJECT third_party/rpmalloc/rpmalloc_switch.c)
     target_include_directories(lsw_rpmalloc PRIVATE third_party/rpmalloc/shim third_party/rpmalloc)
     target_compile_options(lsw_rpmalloc PRIVATE ${LSW_ARCH_FLAGS} -O2 -w)
-    if(NOT LSW_DEKO_BACKEND)
+    if(NOT LSW_DEKO_BACKEND AND NOT NINTENDO_SWITCH2)
         target_compile_definitions(lsw_rpmalloc PRIVATE LSW_BO_CHECK_HOOKS=1)
     endif()
     target_sources(lswtcs PRIVATE $<TARGET_OBJECTS:lsw_rpmalloc>)
     target_link_options(lswtcs PRIVATE
         -Wl,--wrap=_malloc_r -Wl,--wrap=_free_r -Wl,--wrap=_realloc_r -Wl,--wrap=_calloc_r
-        -Wl,--wrap=_memalign_r -Wl,--wrap=_malloc_usable_size_r)
+        -Wl,--wrap=_memalign_r -Wl,--wrap=_malloc_usable_size_r
+        # devkitA64's newlib sends the public entries to mi_malloc (a pool allocator of its own) while
+        # stdio & co. free through _free_r: a buffer allocated with malloc() and freed with _free_r
+        # (setvbuf/setbuf/fclose) crashes rpmalloc (creport 2026-12-30). Wrap them into the same
+        # allocator; rpmalloc_switch.c implements them.
+        -Wl,--wrap=malloc -Wl,--wrap=free -Wl,--wrap=calloc -Wl,--wrap=realloc
+        -Wl,--wrap=memalign -Wl,--wrap=aligned_alloc)
 endif()
 
 if(LSW_DEKO_BACKEND)

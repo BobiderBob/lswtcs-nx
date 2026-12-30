@@ -322,9 +322,23 @@ std::unordered_map<uint32_t, Resolved> g_resolved;
 // storage through a texture view that sees only its rows (lsw_gl_texture_sample_height, mesa_handover_edits.py): no shader changes.
 // The next hand-over into the same destination gives the target its previous storage back, so each pair ping-pongs two storages.
 extern "C" void lsw_gl_texture_sample_height(GLuint id, GLuint rows);
+#ifdef __SWITCH2__
+// The hand-over samples the handed storage through a view that sees only the destination's rows,
+// which lsw_gl_texture_sample_height (a switch-mesa patch, mesa_handover_edits.py) gives the view.
+// OunceVK/Zink has no such view: a plain 2D_ARRAY view sees every row (2048, the wrong scale). The
+// copy path (the exact pre-log123 behaviour, only more GPU work) runs instead; the stub keeps the
+// link and is never called because handover_on() is false here.
+extern "C" void lsw_gl_texture_sample_height(GLuint id, GLuint rows) { (void)id; (void)rows; }
+#endif
 bool g_handover_ab = false;   // state o of LSWTCS_ABSTATES (gl_backend.cpp), for an A/B within one session
-bool handover_on() { static const bool on = env_on("LSWTCS_GLHANDOVER", true);   // on since log124 (run 121: GPU -5 %, picture normal)
-    return on || g_handover_ab; }
+bool handover_on() {
+#ifdef __SWITCH2__
+    return false;   // needs the patched mesa's texture view (see above); the copy path stays correct
+#else
+    static const bool on = env_on("LSWTCS_GLHANDOVER", true);   // on since log124 (run 121: GPU -5 %, picture normal)
+    return on || g_handover_ab;
+#endif
+}
 std::vector<HostTex> g_spare_storage;   // storages no target or destination holds
 std::map<std::pair<GLuint, uint32_t>, GLuint> g_storage_views;   // (storage, rows) -> view
 uint64_t g_handovers = 0;

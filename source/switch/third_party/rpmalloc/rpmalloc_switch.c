@@ -168,3 +168,23 @@ size_t __wrap__malloc_usable_size_r(struct _reent* r, void* p) {
     lsw_big_hdr* h = lsw_big_header(p);
     return h ? (size_t)h->size : rpmalloc_usable_size(p);
 }
+
+/* The public entry points too (switch/CMakeLists.txt wraps them as well). devkitA64's newlib routes
+ * malloc / free / calloc / realloc / memalign / aligned_alloc to a separate pool allocator (mi_malloc
+ * & co.), while the rest of the C library allocates through _malloc_r and frees through _free_r --
+ * both wrapped above. A block allocated through one family and freed through the other aborts in
+ * rpmalloc's span lookup: creport 2026-12-30, setbuf(stdout, nullptr) freed the mi_malloc'd 64 KB
+ * stdout buffer (platform_switch.cpp setvbuf) through rpfree and dereferenced log text as a span.
+ * Routing the public entries here keeps every allocation and free in this file; the mi_* allocator
+ * is then unreferenced. strdup / strndup / posix_memalign / asprintf / getline already end in the
+ * _r wrappers above, so they need no wrap of their own. */
+void* __wrap_malloc(size_t n) { return __wrap__malloc_r(_REENT, n); }
+void __wrap_free(void* p) { __wrap__free_r(_REENT, p); }
+void* __wrap_calloc(size_t a, size_t b) { return __wrap__calloc_r(_REENT, a, b); }
+void* __wrap_realloc(void* p, size_t n) { return __wrap__realloc_r(_REENT, p, n); }
+void* __wrap_memalign(size_t align, size_t n) { return __wrap__memalign_r(_REENT, align, n); }
+void* __wrap_aligned_alloc(size_t align, size_t n) {   /* C11: aligned and zeroed */
+    void* p = __wrap__memalign_r(_REENT, align ? align : 1, n);
+    if (p) memset(p, 0, n);
+    return p;
+}

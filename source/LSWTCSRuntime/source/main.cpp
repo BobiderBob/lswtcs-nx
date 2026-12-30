@@ -1200,7 +1200,9 @@ int main() {
     if (diagnostic >= 0) return diagnostic;
 #endif
 #endif
-    setbuf(stdout, nullptr);
+#ifndef __SWITCH__
+    setbuf(stdout, nullptr);   // Switch: lsw_switch_init already gave stdout a 64 KB buffer over the log ring (platform_switch.cpp); resetting here only downgrades it
+#endif
     AddVectoredExceptionHandler(1, crash_handler);
     //signal(SIGSEGV, signal_handler);  // disabled: let GDB catch raw crash
     //signal(SIGILL,  signal_handler);
