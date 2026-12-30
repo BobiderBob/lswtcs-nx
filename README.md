@@ -10,7 +10,8 @@ processor, so it runs as a native app.
 
 Under the hood: the game's PowerPC code is recompiled ahead of time to ARM64 with XenonRecomp, and a runtime written
 for the Switch provides the Xbox 360's services (memory, threads, files, saves, input, audio, and graphics through
-OpenGL on Mesa/Nouveau).
+OpenGL on Mesa/Nouveau). The same NRO also runs natively on a Switch 2, with graphics through OpenGL on OunceVK
+(Vulkan) instead of Mesa; the build is described in [Building from source](#building-from-source).
 
 ## Requirements
 
@@ -198,6 +199,13 @@ and Python 3. In outline:
 3. **Build Mesa for the Switch** with the port's changes: `source/switch/tools/build_mesa.sh`.
 4. **Build the NRO** with CMake from `source/switch`. The current recipe (guest memory without `volatile`, plus an
    optional profile-guided build) is in "The current build" in [docs/BUILDING.md](docs/BUILDING.md).
+
+**Switch 2:** the same sources build for the Switch 2 without the Mesa step. Configure from `source/switch` with
+the libounce toolchain (`-DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/libounce/cmake/Switch2.cmake`), which sets
+`NINTENDO_SWITCH2` and puts the Switch 2 portlibs first; the NRO then links libounce and OunceVK (OpenGL on
+Vulkan) instead of switch-mesa, and the sources' `__SWITCH2__` paths take over. On the console the app must be
+started through kaiHEN's hbloader: the Switch 2 kernel has no code-memory syscalls, so the guest memory window
+is mapped by the loader's RO (`kaihenMapJitImage`).
 
 The game's own files need no preparation: the app reads them from your disc's files on the SD card.
 
