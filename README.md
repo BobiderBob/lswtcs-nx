@@ -4,6 +4,11 @@
 
 <h1 align="center">LEGO Star Wars: The Complete Saga for Nintendo Switch</h1>
 
+> **Unofficial Switch 2 builds.** This fork publishes native Switch 2 releases (version numbers ending in
+> `-switch2`, e.g. `v0.6.1-switch2`) next to the project's official Switch 1 releases. The upstream
+> project ([lswtcs-nx/lswtcs-nx](https://github.com/lswtcs-nx/lswtcs-nx)) is aware of the fork and
+> agrees with publishing the Switch 2 builds here.
+
 Play the Xbox 360 version of *LEGO Star Wars: The Complete Saga* on your Nintendo Switch, as homebrew: the story,
 two-player co-op and saves. It is not an emulator. The game's own code was converted to run directly on the Switch's
 processor, so it runs as a native app.
