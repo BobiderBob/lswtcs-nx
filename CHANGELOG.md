@@ -3,6 +3,19 @@
 What changes for players in each release. The engineering record behind every change is in
 [docs/progress-log.md](docs/progress-log.md).
 
+## v0.7.0 (1 January 2027)
+
+**Switch 2**
+- **The game now runs natively on a Nintendo Switch 2**: the same NRO that ran on a Switch 1 boots and plays on a
+  Switch 2 — verified on hardware: title screen and playable, bounded gameplay. Graphics go through OpenGL on
+  OunceVK (Mesa Zink on the NVK driver), system calls come from libounce, and the app is started through kaiHEN's
+  hbloader. Build and runtime path are in the README's *Building from source*.
+
+**Known issues**
+- First-time actions stutter (for example the first lightsaber attack of a session): the shaders are prepared the
+  first time they are needed. It gets better the more you play, but for now it has to be done again after every
+  restart.
+
 ## v0.6.0 (10 December 2026)
 
 **Performance**
