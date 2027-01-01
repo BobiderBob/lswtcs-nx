@@ -3,7 +3,7 @@
 What changes for players in each release. The engineering record behind every change is in
 [docs/progress-log.md](docs/progress-log.md).
 
-## v0.7.0 (1 January 2027)
+## v0.6.1-switch2 (1 January 2027)
 
 **Switch 2**
 - **The game now runs natively on a Nintendo Switch 2**: the same NRO that ran on a Switch 1 boots and plays on a
