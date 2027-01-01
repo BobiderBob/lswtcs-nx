@@ -504,7 +504,8 @@ else()
         set(LSW_NACP_VERSION "${LSW_RELEASE_VERSION}")
     endif()
     # The title the HOME menu, sphaira and a forwarder made from this NRO show; the icon is cut from the game's cover (tools/make_icon.py).
-    nx_generate_nacp(lswtcs.nacp NAME "LEGO Star Wars: The Complete Saga" AUTHOR "LSWTCS NX port" VERSION "${LSW_NACP_VERSION}")
+    # Author: the port's original authors (README credits) plus the Switch 2 fork's maintainer.
+    nx_generate_nacp(lswtcs.nacp NAME "LEGO Star Wars: The Complete Saga" AUTHOR "Tnes, Gabriel B & BobiderBob" VERSION "${LSW_NACP_VERSION}")
 endif()
 nx_create_nro(lswtcs NACP lswtcs.nacp ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg")
 
